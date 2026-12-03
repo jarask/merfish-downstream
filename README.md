@@ -10,12 +10,44 @@ re-run segmentation just to tweak the analysis.
 
 ## Pipeline
 
-```
-segmentation ──► assign_transcripts ──► proseg (optional) ──► analysis ──► tissuumaps
-(cellpose)        (barcodes -> cells)     (refinement)         (scanpy)     (.tm4 viewer)
+```mermaid
+flowchart LR
+    subgraph inputs["Inputs (per experiment folder)"]
+        BAR["ExportBarcodes/barcodes.csv"]
+        MOS["GenerateMosaic/mosaic_*.npy"]
+        CB["codebook_*.csv"]
+    end
 
-barcodes -> ficture (optional)     segmentation-free factor analysis, pixel-level decode
-barcodes -> sfumato (optional)     segmentation-free Bayesian clustering (GPU BGM)
+    MOS --> SEG["1. segmentation<br/>Cellpose-SAM v2"]
+    SEG --> SEGB["segmentation/cellpose_masks.parquet<br/>+ tissuumaps/mosaic.ome.zarr"]
+
+    BAR --> ASSIGN["2. assign_transcripts<br/>barcodes -> cells"]
+    CB --> ASSIGN
+    SEGB --> ASSIGN
+    ASSIGN --> ADA["adata_assigned.h5ad"]
+
+    ADA --> PROSEG{"proseg.enabled?"}
+    PROSEG -->|yes| PR["3. proseg<br/>refinement"] --> ADP["proseg/adata_proseg.h5ad"]
+    PROSEG -->|no| ANA
+    ADP --> ANA
+    ANA["4. analysis<br/>scanpy/squidpy<br/>normalization: scanpy | spanorm"] --> AD["adata.h5ad<br/>Leiden, UMAP, spatial stats, QC"]
+
+    SEGB --> TM["5. tissuumaps<br/>.tm4 + zip"]
+    BAR --> TM
+    CB --> TM
+    AD --> TM
+    FANN --> TM
+    SANN --> TM
+    TM --> TMOUT["tissuumaps/&lt;exp&gt;.tm4, barcodes.csv with<br/>cell_type / ficture_factor / sfumato_cluster_K*"]
+
+    BAR --> FIC{"ficture.enabled?"}
+    FIC -->|yes| FI["6. ficture<br/>FICTURE LDA + pixel decode<br/>+ pseudobulk/DE/QC"]
+    FI --> FANN["ficture/transcripts_ficture.csv<br/>+ pseudobulk, DE, QC tables"]
+
+    BAR --> SFU{"sfumato.enabled?"}
+    SFU -->|yes| SU["7a. sfumato_setup<br/>clone ale2sia-g/SFUMATO -> tools/"]
+    SU --> SF["7b. sfumato<br/>bin + SVD + GPU BGM per K<br/>+ QC"]
+    SF --> SANN["sfumato/transcripts_sfumato.csv<br/>+ per-K celltype QC tables"]
 ```
 
 1. **segmentation** — Cellpose-SAM v2 (`cpsam_v2`, cellpose 4 API, GPU recommended)
