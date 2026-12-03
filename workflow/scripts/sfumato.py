@@ -1,0 +1,114 @@
+"""Rule: sfumato - segmentation-free Bayesian clustering (ale2sia-g/SFUMATO).
+
+Exports the raw barcodes to a transcript CSV, writes a SFUMATO JSON config from
+the snakemake config and runs the upstream pipeline (`run_sfumato.py` = preprocess
++ GPU BGM) from a local clone of the SFUMATO repo. See workflow/rules/07_sfumato.smk.
+"""
+
+import glob
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import matplotlib.pyplot as plt
+import pandas as pd
+
+import common
+
+cfg = snakemake.config
+sfu = cfg["sfumato"]
+dpi = cfg.get("plot_dpi", 200)
+
+exp = common.exp_path(cfg)
+workdir = os.path.dirname(os.path.abspath(snakemake.output.results))  # results/<exp>/sfumato
+os.makedirs(workdir, exist_ok=True)
+plots = snakemake.output.plots
+os.makedirs(plots, exist_ok=True)
+
+repo = snakemake.params.repo
+if not os.path.isabs(repo):
+    repo = os.path.abspath(repo)
+runner = os.path.join(repo, "run_sfumato.py")
+if not os.path.isfile(runner):
+    raise FileNotFoundError(
+        f"SFUMATO repo not found at {repo} (run the sfumato_setup rule or set sfumato.repo_path)")
+
+df = common.load_barcodes(exp, cfg)
+cols = sfu.get("columns", {})
+x_col, y_col, gene_col = cols.get("x", "x"), cols.get("y", "y"), cols.get("gene", "gene")
+csv_path = os.path.join(workdir, "transcripts.csv")
+pd.DataFrame({x_col: df["x"].values, y_col: df["y"].values,
+              gene_col: df["gene"].values}).to_csv(csv_path, index=False)
+print(f"Wrote {len(df):,} transcripts to {csv_path}")
+
+run_name = cfg["exp_name"]
+comp = int(sfu.get("comp", 10))
+cache_dir = os.path.join(workdir, f"preprocess_cache_{run_name}")
+outroot = os.path.abspath(snakemake.output.results)
+
+sf_config = {
+    "run_name": run_name,
+    "input_csv": csv_path,
+    "columns": {"x": x_col, "y": y_col, "gene": gene_col},
+    "preprocess": {
+        "k_list": list(sfu.get("k_list", [15, 20, 25, 30])),
+        "bgm_oversample": float(sfu.get("bgm_oversample", 1.5)),
+        "min_genes_per_bin": int(sfu.get("min_genes_per_bin", 120)),
+        "bin_width": float(sfu.get("bin_width", 40)),
+        "factor": int(sfu.get("factor", 8)),
+        "seed": int(sfu.get("seed", 8)),
+        "comp": comp,
+        "save_p2r": bool(sfu.get("save_p2r", False)),
+        "alpha": float(sfu.get("alpha", 1.0)),
+        "cache_dir": cache_dir,
+    },
+    "bgm": {
+        "outroot": outroot,
+        "save_transcript_proba": bool(sfu.get("save_transcript_proba", False)),
+        "merge_method": sfu.get("merge_method", "complete"),
+        "merge_metric": sfu.get("merge_metric", "cosine"),
+        "bgm_weight_prior": int(sfu.get("bgm_weight_prior", 1)),
+    },
+    "color": sfu.get("color", {"colormap": "gist_ncar", "colormap_start": 0.08,
+                               "colormap_end": 0.92, "dendrogram_branch_linewidth": 3.0}),
+    "umap": {"run": bool(sfu.get("umap", False)), "max_points": 200000, "umap_components": 3,
+             "n_neighbors": 30, "min_dist": 0.15, "point_size": 0.35},
+}
+config_path = os.path.join(workdir, "sfumato_config.json")
+with open(config_path, "w") as fh:
+    json.dump(sf_config, fh, indent=2)
+print(f"Wrote SFUMATO config to {config_path}")
+
+cmd = [sys.executable, runner, "--config", config_path]
+print("Running:", " ".join(cmd), f"(cwd={repo})")
+subprocess.run(cmd, check=True, cwd=repo)
+
+plotted = 0
+for k in sfu.get("k_list", [15, 20, 25, 30]):
+    bins = sorted(glob.glob(os.path.join(outroot, f"K{int(k)}", f"SVD{comp}",
+                                         "*_binlevel_FULL.csv")))
+    if not bins:
+        print(f"  no bin-level output found for K={k}")
+        continue
+    bl = pd.read_csv(bins[0])
+    fig, ax = plt.subplots(figsize=(16, 16))
+    ax.scatter(bl["x"], bl["y"], s=2, c=bl["color_hard"])
+    ax.set_aspect("equal")
+    ax.set_title(f"SFUMATO clusters (K={k})")
+    common.save_current_fig(os.path.join(plots, f"sfumato_K{int(k)}_clusters.png"), dpi)
+    fig, ax = plt.subplots(figsize=(16, 16))
+    sc = ax.scatter(bl["x"], bl["y"], s=2, c=bl["compl_p1"], cmap="magma", vmin=0, vmax=1)
+    ax.set_aspect("equal")
+    ax.set_title(f"SFUMATO assignment uncertainty 1-p1 (K={k})")
+    fig.colorbar(sc, ax=ax, shrink=0.6)
+    common.save_current_fig(os.path.join(plots, f"sfumato_K{int(k)}_uncertainty.png"), dpi)
+    plotted += 1
+    h5ads = glob.glob(os.path.join(os.path.dirname(bins[0]), "*_FULL.h5ad"))
+    for h5ad in h5ads:
+        print(f"  K={k} bin-level AnnData: {h5ad}")
+if plotted == 0:
+    common.save_placeholder_fig(os.path.join(plots, "00_sfumato_clusters.png"), dpi,
+                                "no SFUMATO bin-level output found")

@@ -13,6 +13,9 @@ re-run segmentation just to tweak the analysis.
 ```
 segmentation ──► assign_transcripts ──► proseg (optional) ──► analysis ──► tissuumaps
 (cellpose)        (barcodes -> cells)     (refinement)         (scanpy)     (.tm4 viewer)
+
+barcodes -> ficture (optional)     segmentation-free factor analysis, pixel-level decode
+barcodes -> sfumato (optional)     segmentation-free Bayesian clustering (GPU BGM)
 ```
 
 1. **segmentation** — Cellpose-SAM v2 (`cpsam_v2`, cellpose 4 API, GPU recommended)
@@ -27,6 +30,13 @@ segmentation ──► assign_transcripts ──► proseg (optional) ──► 
 5. **tissuumaps** — TissUUmaps v4 project (`.tm4` + zip): mosaic channels as a
    multi-channel OME Zarr, transcripts as points, segmentation polygons (proseg if
    it ran, otherwise Cellpose) colored by the lowest-resolution Leiden clusters
+6. **ficture** (optional, `ficture.enabled: true`) — [FICTURE](https://github.com/seqscope/ficture)
+   segmentation-free analysis: exports the barcodes as a FICTURE transcript TSV and runs
+   `ficture run_together --all` (hexagon LDA + pixel-level decoding)
+7. **sfumato** (optional, `sfumato.enabled: true`) — [SFUMATO](https://github.com/ale2sia-g/SFUMATO)
+   segmentation-free analysis: transcript binning + sparse SVD + GPU Bayesian Gaussian
+   mixture cut at each `sfumato.k_list`; the repo is cloned once into `tools/SFUMATO`
+   by the `sfumato_setup` rule. The BGM step needs the CUDA torch build from pixi.
 
 ## Setup
 
@@ -69,14 +79,20 @@ results/<exp_name>/
 ├── transcripts_per_cell.csv, morans_I.csv
 ├── tissuumaps/            <exp_name>.tm4, mosaic.ome.zarr, barcodes.csv, cells.geojson/csv
 ├── tissuumaps.zip         shareable archive
-└── plots/                 one subfolder per rule (segmentation, assignment, ...)
+├── ficture/               inputs/ (transcripts.tsv.gz, ...), Makefile, analysis/  (if enabled)
+├── sfumato/               transcripts.csv, sfumato_config.json, preprocess_cache_*, results/  (if enabled)
+└── plots/                 one subfolder per rule (segmentation, assignment, ficture, sfumato, ...)
 ```
 
 ## Notes
 
 - Transcript coordinates are transposed to match the mosaic (x = y_pixel,
   y = x_pixel); set `assignment.no_swap_axes: true` if your export is already
-  transposed.
+  transposed. The segmentation-free steps (ficture, sfumato) use the same
+  orientation.
+- FICTURE expects micrometer coordinates: set `ficture.mu_scale` to the number of
+  coordinate units per µm (e.g. `1 / pixel_size_um` for MERlin pixel coordinates).
+  SFUMATO's `bin_width` is in the same units as the x/y columns.
 - The `.tm4` project builder is vendored at
   `workflow/scripts/tissuumaps_builder.py` (from `make_tissuumaps_v4.py`), so
   this repo is self-contained.

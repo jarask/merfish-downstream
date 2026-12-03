@@ -59,3 +59,49 @@ analysis:
 # --- step 5: TissUUmaps v4 project (.tm4) ------------------------------------
 tissuumaps:
   skip: false
+
+# --- step 6: FICTURE (optional, segmentation-free) ----------------------------
+# FICTURE (seqscope/ficture, pip package `ficture`) learns spatial factors from
+# the raw transcripts on a hexagonal grid and decodes them at pixel level.
+# Runs directly on ExportBarcodes/barcodes.csv, no segmentation needed.
+# Both segmentation-free steps honor assignment.no_swap_axes for coordinates.
+ficture:
+  enabled: false
+  executable: "ficture"           # pixi-installed ficture CLI
+  major_axis: "Y"                  # axis the exported transcript TSV is sorted by (X or Y)
+  mu_scale: null                   # coordinate units per um (e.g. 1000 for nm, 1/pixel_size_um
+                                   # for pixels); null = coordinates already in um
+  train_width: 12                  # hexagon flat-to-flat width in um (comma-separated for several)
+  n_factor: 12                     # number of LDA factors (comma-separated for several)
+  fit_width: null                  # hexagon width for pixel decoding (um); null = same as train_width
+  anchor_res: 4                    # anchor point spacing for decoding (um)
+  min_ct_feature: 20               # drop genes with total count below this
+  seed: 1
+  threads: 4                       # threads per ficture process
+  n_jobs: 4                        # parallel make jobs inside ficture run_together
+  plot_each_factor: false
+
+# --- step 7: SFUMATO (optional, segmentation-free) ----------------------------
+# SFUMATO (ale2sia-g/SFUMATO) bins transcripts, embeds bins with sparse SVD and
+# fits an oversampled Bayesian Gaussian mixture on GPU, cut at each k_list value.
+# Runs directly on ExportBarcodes/barcodes.csv, no segmentation needed.
+sfumato:
+  enabled: false
+  repo_path: "tools/SFUMATO"       # local clone; cloned by the sfumato_setup rule when missing
+  repo_commit: "main"              # branch/commit to check out when cloning
+  repo_url: "https://github.com/ale2sia-g/SFUMATO.git"
+  columns: {x: "x", y: "y", gene: "gene"}   # column names in the exported transcript CSV
+  bin_width: 40                    # bin size in x/y units; wider = niche level, smaller = cell level
+  factor: 8
+  min_genes_per_bin: 120
+  comp: 10                         # sparse SVD components
+  k_list: [15, 20, 25, 30]         # cluster resolutions (one shared BGM is cut at each K)
+  bgm_oversample: 1.5
+  alpha: 1.0
+  seed: 8
+  save_p2r: false                  # also save Points2Regions clustering in the cache
+  save_transcript_proba: false     # write per-transcript posteriors (large)
+  merge_method: "complete"
+  merge_metric: "cosine"
+  bgm_weight_prior: 1
+  umap: false                      # also render UMAP embedding plots (needs umap-learn)

@@ -3,5 +3,6 @@
 __pycache__/
 *.pyc
 results/
+tools/
 workflow_dag.png
 config/config.local.yaml

@@ -42,3 +42,7 @@ rust-proseg = "*"
 cellpose = "*"  # conda-forge build often lacks the GPU torch pairing
 torch = { version = "*", index = "https://download.pytorch.org/whl/cu130" }
 torchvision = { version = "*", index = "https://download.pytorch.org/whl/cu130" }
+ficture = "*"        # segmentation-free factor analysis (seqscope/ficture), step 6
+points2regions = "*" # SFUMATO preprocessing, step 7
+tqdm = "*"           # SFUMATO progress bars, step 7
+umap-learn = "*"     # optional SFUMATO UMAP plots (sfumato.umap: true)
