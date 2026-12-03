@@ -8,6 +8,7 @@ the snakemake config and runs the upstream pipeline (`run_sfumato.py` = preproce
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -112,3 +113,31 @@ for k in sfu.get("k_list", [15, 20, 25, 30]):
 if plotted == 0:
     common.save_placeholder_fig(os.path.join(plots, "00_sfumato_clusters.png"), dpi,
                                 "no SFUMATO bin-level output found")
+
+# per-transcript cluster annotation (one column pair per requested K) for TissUUmaps
+ann = pd.read_csv(csv_path)
+for k in sfu.get("k_list", [15, 20, 25, 30]):
+    k = int(k)
+    proba_files = sorted(glob.glob(os.path.join(outroot, f"K{k}", f"SVD{comp}",
+                                                "*_transcripts_proba_FULL.csv")))
+    if not proba_files:
+        print(f"  no transcript-level posteriors for K={k} "
+              "(set sfumato.save_transcript_proba: true)")
+        continue
+    proba = pd.read_csv(proba_files[0])
+    if len(proba) != len(ann):
+        raise ValueError(f"SFUMATO K={k} transcript posteriors have {len(proba)} rows, "
+                         f"but the exported transcript CSV has {len(ann)}")
+    pcols = [c for c in proba.columns if re.fullmatch(r"p\d+", c)]
+    P = proba[pcols].to_numpy(dtype=float)
+    ann[f"sfumato_cluster_K{k}"] = P.argmax(axis=1)
+    ann[f"sfumato_p1_K{k}"] = P.max(axis=1)
+    bin_files = sorted(glob.glob(os.path.join(os.path.dirname(proba_files[0]),
+                                              "*_binlevel_FULL.csv")))
+    if bin_files:
+        bl = pd.read_csv(bin_files[0])
+        cc = bl[["cluster", "color_hard"]].drop_duplicates().sort_values("cluster")
+        cc.to_csv(os.path.join(workdir, f"sfumato_colors_K{k}.csv"), index=False)
+ann_path = os.path.join(workdir, "transcripts_sfumato.csv")
+ann.to_csv(ann_path, index=False)
+print(f"Wrote per-transcript SFUMATO clusters to {ann_path}")

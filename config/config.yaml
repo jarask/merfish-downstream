@@ -64,6 +64,8 @@ tissuumaps:
 # FICTURE (seqscope/ficture, pip package `ficture`) learns spatial factors from
 # the raw transcripts on a hexagonal grid and decodes them at pixel level.
 # Runs directly on ExportBarcodes/barcodes.csv, no segmentation needed.
+# Also writes transcripts_ficture.csv (per-transcript ficture_factor, used as a
+# barcode column in TissUUmaps), pseudobulk_ficture.csv and ficture_de_bulk.tsv.
 # Both segmentation-free steps honor assignment.no_swap_axes for coordinates.
 ficture:
   enabled: false
@@ -100,7 +102,8 @@ sfumato:
   alpha: 1.0
   seed: 8
   save_p2r: false                  # also save Points2Regions clustering in the cache
-  save_transcript_proba: false     # write per-transcript posteriors (large)
+  save_transcript_proba: true      # per-transcript posteriors; needed for the
+                                   # sfumato_cluster_K* columns in TissUUmaps (large file)
   merge_method: "complete"
   merge_metric: "cosine"
   bgm_weight_prior: 1

@@ -7,6 +7,10 @@ rule tissuumaps:
         ome=f"{TM_DIR}/mosaic.ome.zarr",  # written by the segmentation rule
         adata=TM_ADATA,
         proseg=_proseg_zarr,
+        # segmentation-free annotations (ficture_factor / sfumato_cluster_K*) are
+        # merged into the exported barcodes.csv when those steps are enabled
+        ficture=_ficture_transcripts,
+        sfumato=_sfumato_transcripts,
     output:
         tm4=f"{TM_DIR}/{EXP}.tm4",
         zip=f"{TM_DIR}.zip",

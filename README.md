@@ -32,11 +32,16 @@ barcodes -> sfumato (optional)     segmentation-free Bayesian clustering (GPU BG
    it ran, otherwise Cellpose) colored by the lowest-resolution Leiden clusters
 6. **ficture** (optional, `ficture.enabled: true`) — [FICTURE](https://github.com/seqscope/ficture)
    segmentation-free analysis: exports the barcodes as a FICTURE transcript TSV and runs
-   `ficture run_together --all` (hexagon LDA + pixel-level decoding)
+   `ficture run_together --all` (hexagon LDA + pixel-level decoding). Also assigns each
+   transcript its dominant factor (`transcripts_ficture.csv` with `ficture_factor`),
+   writes a factor x gene pseudobulk (`pseudobulk_ficture.csv`) and copies FICTURE's
+   pseudo-bulk DE table (`ficture_de_bulk.tsv`, top DE genes per factor)
 7. **sfumato** (optional, `sfumato.enabled: true`) — [SFUMATO](https://github.com/ale2sia-g/SFUMATO)
    segmentation-free analysis: transcript binning + sparse SVD + GPU Bayesian Gaussian
    mixture cut at each `sfumato.k_list`; the repo is cloned once into `tools/SFUMATO`
    by the `sfumato_setup` rule. The BGM step needs the CUDA torch build from pixi.
+   With `sfumato.save_transcript_proba: true` (default) each transcript gets a
+   `sfumato_cluster_K<k>` column (`transcripts_sfumato.csv`)
 
 ## Setup
 
@@ -79,8 +84,10 @@ results/<exp_name>/
 ├── transcripts_per_cell.csv, morans_I.csv
 ├── tissuumaps/            <exp_name>.tm4, mosaic.ome.zarr, barcodes.csv, cells.geojson/csv
 ├── tissuumaps.zip         shareable archive
-├── ficture/               inputs/ (transcripts.tsv.gz, ...), Makefile, analysis/  (if enabled)
-├── sfumato/               transcripts.csv, sfumato_config.json, preprocess_cache_*, results/  (if enabled)
+├── ficture/               inputs/, Makefile, analysis/, transcripts_ficture.csv,
+│                          pseudobulk_ficture.csv, ficture_de_bulk.tsv, ficture_colors.csv  (if enabled)
+├── sfumato/               transcripts.csv, transcripts_sfumato.csv, sfumato_config.json,
+│                          sfumato_colors_K*.csv, preprocess_cache_*, results/  (if enabled)
 └── plots/                 one subfolder per rule (segmentation, assignment, ficture, sfumato, ...)
 ```
 
@@ -93,6 +100,10 @@ results/<exp_name>/
 - FICTURE expects micrometer coordinates: set `ficture.mu_scale` to the number of
   coordinate units per µm (e.g. `1 / pixel_size_um` for MERlin pixel coordinates).
   SFUMATO's `bin_width` is in the same units as the x/y columns.
+- When `ficture.enabled` / `sfumato.enabled` are true, the TissUUmaps `barcodes.csv`
+  carries the segmentation-free labels as extra columns (`ficture_factor`,
+  `sfumato_cluster_K<k>`), with matching color maps (`ficture-colors`,
+  `sfumato-colors-K<k>`) — pick them as the point coloring in the TissUUmaps viewer.
 - The `.tm4` project builder is vendored at
   `workflow/scripts/tissuumaps_builder.py` (from `make_tissuumaps_v4.py`), so
   this repo is self-contained.

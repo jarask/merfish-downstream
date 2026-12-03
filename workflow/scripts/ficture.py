@@ -6,6 +6,7 @@ sorted by the major axis, coordinate minmax, gene list) and runs
 """
 
 import glob
+import gzip
 import os
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 import common
@@ -96,3 +99,102 @@ for html in htmls:
 if not pngs:
     common.save_placeholder_fig(os.path.join(plots, "00_ficture_pixel_decode.png"), dpi,
                                 "no pixel decode PNG produced by ficture")
+
+
+def annotate_transcripts(df, outdir, scale):
+    """Assign each transcript the dominant FICTURE factor of its nearest decoded pixel.
+
+    The raw `<decode>.pixel.tsv.gz` holds pixel X/Y in um with top-k factor columns
+    (K1.., P1.. when lite top-k output is on, otherwise one column per factor).
+    Returns (factor, p1, decode_path) or None when no decode output exists.
+    """
+    from scipy.spatial import cKDTree
+
+    decodes = sorted(glob.glob(os.path.join(outdir, "analysis", "*", "*.decode.*.pixel.tsv.gz")))
+    if not decodes:
+        return None
+    decode = decodes[0]
+    if len(decodes) > 1:
+        print(f"  multiple FICTURE models found ({len(decodes)}); annotating transcripts with {decode}")
+    with gzip.open(decode, "rt") as fh:
+        header = fh.readline().strip().split("\t")
+    if "K1" in header:
+        use = ["X", "Y", "K1"] + (["P1"] if "P1" in header else [])
+    else:
+        factor_cols = [c for c in header if c not in ("X", "Y")]
+        use = ["X", "Y"] + factor_cols
+    pix = pd.read_csv(decode, sep="\t", usecols=use)
+    if "K1" in header:
+        factor = pix["K1"].to_numpy()
+        p1 = pix["P1"].to_numpy() if "P1" in use else np.ones(len(pix))
+    else:
+        proba = pix[use[2:]].to_numpy(dtype=float)
+        factor = proba.argmax(axis=1)
+        p1 = proba.max(axis=1)
+    tree = cKDTree(pix[["X", "Y"]].to_numpy(dtype=float))
+    pts = np.column_stack([df["x"].to_numpy(dtype=float) / scale,
+                           df["y"].to_numpy(dtype=float) / scale])
+    _, idx = tree.query(pts)
+    return factor[idx], p1[idx], decode
+
+
+ann = annotate_transcripts(df, outdir, scale)
+if ann is not None:
+    factor, p1, decode = ann
+    annotated = df[["x", "y", "gene"]].copy()
+    annotated["ficture_factor"] = factor.astype(int)
+    annotated["ficture_p1"] = np.asarray(p1, dtype=float)
+    ann_path = os.path.join(outdir, "transcripts_ficture.csv")
+    annotated.to_csv(ann_path, index=False)
+    print(f"Wrote per-transcript FICTURE factors to {ann_path}")
+
+    pseudobulk = pd.crosstab(annotated["ficture_factor"], annotated["gene"])
+    pb_path = os.path.join(outdir, "pseudobulk_ficture.csv")
+    pseudobulk.to_csv(pb_path)
+    print(f"Wrote pseudobulk factor x gene counts to {pb_path}")
+
+    de_src = decode.replace(".pixel.tsv.gz", ".bulk_chisq.tsv")
+    if os.path.isfile(de_src):
+        de_dst = os.path.join(outdir, "ficture_de_bulk.tsv")
+        shutil.copy(de_src, de_dst)
+        de = pd.read_csv(de_src, sep="\t")
+        print(f"FICTURE pseudo-bulk DE per factor copied to {de_dst}")
+        for fac, grp in de.groupby("factor"):
+            top = grp.sort_values("Chi2", ascending=False).head(5)["gene"].astype(str)
+            print(f"  factor {fac}: top DE genes {', '.join(top)}")
+    else:
+        print(f"  no pseudo-bulk DE table found at {de_src}")
+
+    model_id = os.path.basename(decode).split(".decode.")[0]
+    rgb_tsv = os.path.join(os.path.dirname(decode), "figure", f"{model_id}.rgb.tsv")
+    if os.path.isfile(rgb_tsv):
+        rgb = pd.read_csv(rgb_tsv, sep="\t")
+        vals = rgb[["R", "G", "B"]].to_numpy(dtype=float)
+        if vals.max() <= 1.0:
+            vals = vals * 255
+        hexes = ["#%02x%02x%02x" % tuple(int(round(v)) for v in row) for row in vals]
+        colors = pd.DataFrame({"factor": rgb["Name"].astype(int), "color": hexes})
+        colors_path = os.path.join(outdir, "ficture_colors.csv")
+        colors.to_csv(colors_path, index=False)
+        print(f"Wrote FICTURE factor colors to {colors_path}")
+
+        import matplotlib.colors as mcolors
+
+        cmap_hex = dict(zip(colors["factor"], colors["color"]))
+        factors = sorted(annotated["ficture_factor"].unique())
+        lut = mcolors.ListedColormap([cmap_hex.get(f, "#cccccc") for f in factors])
+        pos = annotated["ficture_factor"].map({f: i for i, f in enumerate(factors)})
+        fig, ax = plt.subplots(figsize=(16, 16))
+        ax.scatter(annotated["x"], annotated["y"], s=0.5, c=pos, cmap=lut,
+                   vmin=0, vmax=max(len(factors) - 1, 1))
+        ax.set_aspect("equal")
+        ax.set_title("Transcripts colored by FICTURE factor")
+        common.save_current_fig(os.path.join(plots, "05_transcripts_by_ficture_factor.png"), dpi)
+
+    counts = annotated["ficture_factor"].value_counts().sort_index()
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.bar(counts.index.astype(str), counts.values)
+    ax.set_xlabel("FICTURE factor")
+    ax.set_ylabel("transcripts")
+    ax.set_title("Transcripts per FICTURE factor")
+    common.save_current_fig(os.path.join(plots, "06_transcripts_per_ficture_factor.png"), dpi)

@@ -56,6 +56,20 @@ def _proseg_zarr(wildcards):
     return []
 
 
+def _ficture_transcripts(wildcards=None):
+    # per-transcript FICTURE factor annotation, added to the TissUUmaps barcodes.csv
+    if FICTURE.get("enabled", False):
+        return [f"{FICTURE_DIR}/transcripts_ficture.csv"]
+    return []
+
+
+def _sfumato_transcripts(wildcards=None):
+    # per-transcript SFUMATO cluster annotation, added to the TissUUmaps barcodes.csv
+    if SFUMATO.get("enabled", False):
+        return [f"{SFUMATO_DIR}/transcripts_sfumato.csv"]
+    return []
+
+
 def _all_inputs(wildcards=None):
     inputs = []
     if not TISSUUMAPS.get("skip", False):
