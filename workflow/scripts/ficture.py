@@ -147,7 +147,12 @@ def annotate_transcripts(df, outdir, scale):
 
 
 ann = annotate_transcripts(df, outdir, scale)
-if ann is not None:
+ann_path = os.path.join(outdir, "transcripts_ficture.csv")
+if ann is None:
+    # no decode output: still write the declared annotation file (no factor columns)
+    df[["x", "y", "gene"]].to_csv(ann_path, index=False)
+    print(f"  no FICTURE decode found; wrote {ann_path} without factor columns")
+else:
     factor, p1, decode = ann
     annotated = df[["x", "y", "gene"]].copy()
     annotated["ficture_factor"] = factor.astype(int)
@@ -156,7 +161,6 @@ if ann is not None:
     if marker_file and os.path.isfile(marker_file):
         g2c = common.load_gene_celltype_map(marker_file)
         annotated["cell_type"] = annotated["gene"].map(g2c).fillna("unassigned")
-    ann_path = os.path.join(outdir, "transcripts_ficture.csv")
     annotated.to_csv(ann_path, index=False)
     print(f"Wrote per-transcript FICTURE factors to {ann_path}")
 

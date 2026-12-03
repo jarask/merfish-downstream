@@ -6,6 +6,8 @@ rule ficture:
         barcodes=BARCODES_CSV,
     output:
         outdir=directory(f"{FICTURE_DIR}"),
+        # consumed by the tissuumaps rule (barcodes.csv annotation columns)
+        ann=f"{FICTURE_DIR}/transcripts_ficture.csv",
         plots=directory(f"{PLOTS}/ficture"),
     script:
         os.path.join(SCRIPTS, "ficture.py")

@@ -32,6 +32,8 @@ rule sfumato:
         ready=f"{SFUMATO_DIR}/.repo_ready",
     output:
         results=directory(f"{SFUMATO_DIR}/results"),
+        # consumed by the tissuumaps rule (barcodes.csv annotation columns)
+        ann=f"{SFUMATO_DIR}/transcripts_sfumato.csv",
         plots=directory(f"{PLOTS}/sfumato"),
     params:
         repo=SFUMATO_REPO,
