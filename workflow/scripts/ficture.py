@@ -76,12 +76,20 @@ cmd = [
     "--seed", str(fic.get("seed", 1)),
     "--threads", str(fic.get("threads", 4)),
     "--n-jobs", str(fic.get("n_jobs", 4)),
-    "--all",
 ]
 if fic.get("fit_width"):
     cmd += ["--fit-width", str(fic["fit_width"])]
 if mu_scale:
     cmd += ["--mu-scale", str(mu_scale)]
+if fic.get("external_model"):
+    # projection mode: decode with a user-provided model instead of unsupervised LDA
+    cmd += ["--decode-from-external-model",
+            "--external-model", str(fic["external_model"]),
+            "--fit-width", str(fic.get("fit_width") or fic.get("train_width", 12))]
+    if fic.get("external_cmap"):
+        cmd += ["--external-cmap", str(fic["external_cmap"])]
+else:
+    cmd.append("--all")
 if fic.get("plot_each_factor", False):
     cmd.append("--plot-each-factor")
 print("Running:", " ".join(cmd))
@@ -144,6 +152,10 @@ if ann is not None:
     annotated = df[["x", "y", "gene"]].copy()
     annotated["ficture_factor"] = factor.astype(int)
     annotated["ficture_p1"] = np.asarray(p1, dtype=float)
+    marker_file = common.marker_genes_file(cfg)
+    if marker_file and os.path.isfile(marker_file):
+        g2c = common.load_gene_celltype_map(marker_file)
+        annotated["cell_type"] = annotated["gene"].map(g2c).fillna("unassigned")
     ann_path = os.path.join(outdir, "transcripts_ficture.csv")
     annotated.to_csv(ann_path, index=False)
     print(f"Wrote per-transcript FICTURE factors to {ann_path}")
@@ -152,6 +164,21 @@ if ann is not None:
     pb_path = os.path.join(outdir, "pseudobulk_ficture.csv")
     pseudobulk.to_csv(pb_path)
     print(f"Wrote pseudobulk factor x gene counts to {pb_path}")
+
+    if marker_file and os.path.isfile(marker_file) and "cell_type" in annotated:
+        ct, dom = common.dominant_celltypes(annotated["ficture_factor"], annotated["cell_type"])
+        n = annotated["ficture_factor"].value_counts()
+        summary = pd.DataFrame({
+            "factor": dom.index.astype(int),
+            "dominant_celltype": dom.values,
+            "n_transcripts": n.reindex(dom.index).to_numpy(),
+        })
+        ct_path = os.path.join(outdir, "ficture_factor_celltypes.csv")
+        summary.to_csv(ct_path, index=False)
+        for row in summary.itertuples():
+            print(f"  factor {row.factor}: dominant cell type {row.dominant_celltype} "
+                  f"({row.n_transcripts} transcripts)")
+        print(f"Wrote per-factor dominant cell types to {ct_path}")
 
     de_src = decode.replace(".pixel.tsv.gz", ".bulk_chisq.tsv")
     if os.path.isfile(de_src):

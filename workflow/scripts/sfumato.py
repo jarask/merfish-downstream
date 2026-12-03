@@ -139,5 +139,27 @@ for k in sfu.get("k_list", [15, 20, 25, 30]):
         cc = bl[["cluster", "color_hard"]].drop_duplicates().sort_values("cluster")
         cc.to_csv(os.path.join(workdir, f"sfumato_colors_K{k}.csv"), index=False)
 ann_path = os.path.join(workdir, "transcripts_sfumato.csv")
+
+marker_file = common.marker_genes_file(cfg)
+if marker_file and os.path.isfile(marker_file):
+    g2c = common.load_gene_celltype_map(marker_file)
+    ann["cell_type"] = ann["gene"].map(g2c).fillna("unassigned")
+    for k in sfu.get("k_list", [15, 20, 25, 30]):
+        col = f"sfumato_cluster_K{int(k)}"
+        if col not in ann.columns:
+            continue
+        ct, dom = common.dominant_celltypes(ann[col], ann["cell_type"])
+        n = ann[col].value_counts()
+        summary = pd.DataFrame({
+            "cluster": dom.index.astype(int),
+            "dominant_celltype": dom.values,
+            "n_transcripts": n.reindex(dom.index).to_numpy(),
+        })
+        ct_path = os.path.join(workdir, f"sfumato_cluster_celltypes_K{int(k)}.csv")
+        summary.to_csv(ct_path, index=False)
+        for row in summary.itertuples():
+            print(f"  K={int(k)} cluster {row.cluster}: dominant cell type "
+                  f"{row.dominant_celltype} ({row.n_transcripts} transcripts)")
+
 ann.to_csv(ann_path, index=False)
 print(f"Wrote per-transcript SFUMATO clusters to {ann_path}")

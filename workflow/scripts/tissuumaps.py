@@ -92,6 +92,17 @@ for key, fname in (("ficture", "transcripts_ficture.csv"), ("sfumato", "transcri
         segfree_cols.append(col)
 if segfree_cols:
     print(f"Adding segmentation-free annotations to barcodes.csv: {segfree_cols}")
+
+# marker-file cell type per transcript (gene -> cellType), selectable as point
+# coloring in TissUUmaps; skipped when a segmentation-free step already added it
+marker_file = common.marker_genes_file(cfg)
+if marker_file and os.path.isfile(marker_file) and "cell_type" not in df.columns:
+    g2c = common.load_gene_celltype_map(marker_file)
+    df["cell_type"] = df["gene"].map(g2c).fillna("unassigned")
+    n_annotated = int((df["cell_type"] != "unassigned").sum())
+    print(f"Adding cell_type from {marker_file} to barcodes.csv "
+          f"({n_annotated}/{len(df)} transcripts are marker genes)")
+    segfree_cols.append("cell_type")
 df[["x", "y", "gene"] + segfree_cols].to_csv(snakemake.output.barcodes_out, index=False)
 
 sdata = None

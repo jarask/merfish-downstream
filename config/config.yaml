@@ -13,6 +13,11 @@ results_dir: "results"
 # (GenerateMosaic_old is used as fallback)
 mosaic_folder: "GenerateMosaic"
 plot_dpi: 300
+# marker table with cellType + geneNames/symbol columns (tab-separated).
+# Used to add a cell_type column to the TissUUmaps barcodes.csv and to annotate
+# FICTURE factors / SFUMATO clusters with their dominant cell type.
+# analysis.marker_genes_file is still honored as a fallback.
+marker_genes_file: null
 
 # --- step 1: segmentation (Cellpose-SAM v2, GPU recommended) ----------------
 segmentation:
@@ -82,6 +87,11 @@ ficture:
   threads: 4                       # threads per ficture process
   n_jobs: 4                        # parallel make jobs inside ficture run_together
   plot_each_factor: false
+  # projection mode: decode pixels with an external model (e.g. cell-type profiles
+  # built from a reference or the marker file) instead of unsupervised LDA.
+  # Both files must be in FICTURE's own format; when set, only decoding runs.
+  external_model: null             # path to a FICTURE model matrix (genes x factors)
+  external_cmap: null              # path to the matching color scheme file
 
 # --- step 7: SFUMATO (optional, segmentation-free) ----------------------------
 # SFUMATO (ale2sia-g/SFUMATO) bins transcripts, embeds bins with sparse SVD and

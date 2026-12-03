@@ -276,3 +276,30 @@ def load_marker_genes(marker_genes_file):
     marker_df = pd.read_table(marker_genes_file)
     symbol_col = "geneNames" if "geneNames" in marker_df.columns else "symbol"
     return marker_df.groupby("cellType")[symbol_col].apply(list).to_dict()
+
+
+def marker_genes_file(cfg):
+    """Marker table path: top-level marker_genes_file, falling back to analysis.marker_genes_file."""
+    return cfg.get("marker_genes_file") or cfg.get("analysis", {}).get("marker_genes_file")
+
+
+def load_gene_celltype_map(marker_file):
+    """gene -> cellType map from a marker table (cellType + geneNames/symbol columns).
+
+    A gene listed for several cell types keeps its first occurrence (file order).
+    """
+    marker_df = pd.read_table(marker_file)
+    symbol_col = "geneNames" if "geneNames" in marker_df.columns else "symbol"
+    m = marker_df.dropna(subset=[symbol_col, "cellType"])
+    m = m[~m[symbol_col].duplicated(keep="first")]
+    return dict(zip(m[symbol_col], m["cellType"]))
+
+
+def dominant_celltypes(labels, cell_types):
+    """Dominant marker cell type per group label.
+
+    labels / cell_types are aligned Series (e.g. ficture_factor and cell_type columns).
+    Returns (crosstab DataFrame, Series group -> dominant cell type).
+    """
+    ct = pd.crosstab(labels, cell_types)
+    return ct, ct.idxmax(axis=1)

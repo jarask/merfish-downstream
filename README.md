@@ -104,6 +104,15 @@ results/<exp_name>/
   carries the segmentation-free labels as extra columns (`ficture_factor`,
   `sfumato_cluster_K<k>`), with matching color maps (`ficture-colors`,
   `sfumato-colors-K<k>`) — pick them as the point coloring in the TissUUmaps viewer.
+- Set the top-level `marker_genes_file` (cellType + geneNames/symbol columns) to add a
+  `cell_type` column to the TissUUmaps `barcodes.csv` (gene → cellType; genes listed for
+  several cell types keep the first one). The same file annotates each FICTURE factor
+  (`ficture_factor_celltypes.csv`) and each SFUMATO cluster
+  (`sfumato_cluster_celltypes_K<k>.csv`) with its dominant cell type. For reference-based
+  factors instead of unsupervised ones, FICTURE supports projection mode
+  (`ficture.external_model` + `ficture.external_cmap`, FICTURE-format files — prepare them
+  manually from your reference/marker file); SFUMATO has no reference mode, so annotating
+  its clusters with the marker file afterwards is the way to go.
 - The `.tm4` project builder is vendored at
   `workflow/scripts/tissuumaps_builder.py` (from `make_tissuumaps_v4.py`), so
   this repo is self-contained.

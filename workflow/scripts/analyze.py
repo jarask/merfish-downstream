@@ -61,8 +61,9 @@ sc.tl.rank_genes_groups(adata, groupby="leiden")
 sc.pl.rank_genes_groups(adata, groupby="leiden", ncols=3, n_genes=10, show=False)
 common.save_current_fig(os.path.join(plots, "09_rank_genes_groups.png"), dpi)
 
-if ana.get("marker_genes_file"):
-    marker_genes = common.load_marker_genes(ana["marker_genes_file"])
+marker_file = common.marker_genes_file(cfg)
+if marker_file:
+    marker_genes = common.load_marker_genes(marker_file)
     sc.pl.dotplot(adata, marker_genes, groupby="leiden", standard_scale=None, figsize=(20, 3), show=False)
     common.save_current_fig(os.path.join(plots, "10_marker_genes_dotplot.png"), dpi)
 
