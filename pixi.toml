@@ -46,3 +46,4 @@ ficture = "*"        # segmentation-free factor analysis (seqscope/ficture), ste
 points2regions = "*" # SFUMATO preprocessing, step 7
 tqdm = "*"           # SFUMATO progress bars, step 7
 umap-learn = "*"     # optional SFUMATO UMAP plots (sfumato.umap: true)
+spanormpy = "*"      # SpaNorm spatially-aware normalisation (analysis.normalization: spanorm)

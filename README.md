@@ -26,7 +26,16 @@ barcodes -> sfumato (optional)     segmentation-free Bayesian clustering (GPU BG
 3. **proseg** (optional, `proseg.enabled: true`) — proseg refinement via the
    proseg CLI binary; writes a SpatialData zarr + cell x gene table
 4. **analysis** — scanpy/squidpy: preprocessing, UMAP, Leiden at several
-   resolutions, spatial neighbors / neighborhood enrichment / Moran's I
+   resolutions, spatial neighbors / neighborhood enrichment / Moran's I.
+   Normalization is switchable via `analysis.normalization`: `scanpy`
+   (`normalize_total` + `log1p`, default) or `spanorm` — [SpaNorm](https://github.com/BhuvaLab/SpaNorm)
+   spatially-aware normalization through its Python port
+   [spanormpy](https://github.com/BhuvaLab/spanormpy) (`pip install spanormpy`),
+   which replaces the library-size normalization with a spatial regression fit
+   (raw counts + `obsm["spatial"]`) and writes log-normalised counts to
+   `layers["logcounts"]`; UMAP/Leiden/spatial stats then continue in scanpy.
+   Tune it with the `analysis.spanorm:` params (`sample_p`, `df_tps`,
+   `adj_method`, `backend`, `filter_genes_prop`, ...).
 5. **tissuumaps** — TissUUmaps v4 project (`.tm4` + zip): mosaic channels as a
    multi-channel OME Zarr, transcripts as points, segmentation polygons (proseg if
    it ran, otherwise Cellpose) colored by the lowest-resolution Leiden clusters

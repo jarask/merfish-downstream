@@ -69,6 +69,22 @@ proseg:
 # --- step 4: scanpy/squidpy analysis -----------------------------------------
 analysis:
   skip: false
+  # normalization before neighbors/UMAP/Leiden:
+  #   "scanpy"  - sc.pp.normalize_total + log1p (traditional single-cell)
+  #   "spanorm" - SpaNorm spatially-aware normalization via spanormpy (Python port
+  #               of the R package SpaNorm). Expects raw counts in adata.X and
+  #               coordinates in adata.obsm["spatial"]; writes log-normalised
+  #               adjusted counts to layers["logcounts"], which then replace X.
+  #               UMAP/Leiden/etc. continue in scanpy as usual afterwards.
+  normalization: "scanpy"
+  spanorm:                         # only used when normalization: "spanorm"
+    filter_genes_prop: null        # e.g. 0.2 keeps genes expressed in >= 20% of cells before fitting
+    sample_p: 0.25                 # max proportion of cells sampled for model fitting
+    df_tps: 6                      # thin-plate spline df (spatial smoothness of the fit)
+    adj_method: "auto"             # auto (= logpac), logpac, pearson, medbio, meanbio
+    backend: "auto"                # auto (GPU when a CUDA torch is present), cpu, gpu
+    n_jobs: null                   # parallel jobs; null = spanormpy default
+    random_state: 0
   leiden_resolutions: [0.5, 0.7, 0.8, 1.0]
   marker_genes_file: null          # optional marker table (cellType + symbol/geneNames columns)
   spatial_radius: 70.0             # radius for squidpy spatial neighbors

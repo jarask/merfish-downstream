@@ -41,8 +41,38 @@ common.save_current_fig(os.path.join(plots, "06_transcript_counts_per_cell.png")
 print(f"  transcripts per cell: mean {mean_v:.1f}, median {median_v:.0f} "
       f"-> {snakemake.output.transcripts_csv}")
 
-sc.pp.normalize_total(adata)
-sc.pp.log1p(adata)
+normalization = ana.get("normalization", "scanpy")
+if normalization == "spanorm":
+    # SpaNorm (via spanormpy, the Python port of the R package): spatially-aware
+    # library-size normalisation. Raw counts stay in layers["counts"], the
+    # log-normalised adjusted counts in layers["logcounts"] replace X, and the
+    # scanpy neighbors/UMAP/Leiden below run on them as usual.
+    import spanormpy as sn
+
+    adata.layers["counts"] = adata.X.copy()
+    sp = ana.get("spanorm", {})
+    prop = sp.get("filter_genes_prop")
+    if prop:
+        sn.filter_genes(adata, prop=float(prop))
+        print(f"SpaNorm: kept genes expressed in >= {float(prop):.0%} of cells "
+              f"({adata.n_vars} genes remain)")
+    kwargs = {k: v for k, v in sp.items()
+              if k in ("sample_p", "df_tps", "adj_method", "backend", "n_jobs",
+                       "random_state", "lambda_a", "scale_factor", "tol", "maxit_nb")
+              and v is not None}
+    print(f"SpaNorm: spanorm(backend={kwargs.get('backend', 'auto')}, "
+          f"df_tps={kwargs.get('df_tps', 6)}, adj_method={kwargs.get('adj_method', 'auto')})")
+    sn.spanorm(adata, **kwargs)
+    adata.X = adata.layers["logcounts"]
+    sf = adata.obs.get("spanorm_size_factors")
+    if sf is not None:
+        print(f"SpaNorm size factors: min {sf.min():.3f}, median {sf.median():.3f}, "
+              f"max {sf.max():.3f}")
+    print(f"SpaNorm done: {adata.n_obs} cells x {adata.n_vars} genes, "
+          f"log-normalised counts in layers['logcounts']")
+else:
+    sc.pp.normalize_total(adata)
+    sc.pp.log1p(adata)
 sc.pp.neighbors(adata)
 sc.tl.umap(adata)
 
