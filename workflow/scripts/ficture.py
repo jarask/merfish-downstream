@@ -165,20 +165,47 @@ if ann is not None:
     pseudobulk.to_csv(pb_path)
     print(f"Wrote pseudobulk factor x gene counts to {pb_path}")
 
+    # model-level QC: assignment confidence (p1) of the per-transcript factors
+    model_id = os.path.basename(decode).split(".decode.")[0]
+    p1 = annotated["ficture_p1"].to_numpy(dtype=float)
+    ficture_qc = pd.DataFrame([{
+        "model": model_id,
+        "n_transcripts": int(len(annotated)),
+        "n_genes": int(annotated["gene"].nunique()),
+        "n_factors": int(annotated["ficture_factor"].nunique()),
+        "mean_p1": float(p1.mean()),
+        "frac_p1_ge_0.5": float((p1 >= 0.5).mean()),
+    }])
+    fqc_path = os.path.join(outdir, "ficture_qc.csv")
+    ficture_qc.to_csv(fqc_path, index=False)
+    print(f"Wrote FICTURE model QC to {fqc_path} "
+          f"(mean p1 {p1.mean():.3f}, {(p1 >= 0.5).mean():.0%} of transcripts with p1 >= 0.5)")
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.hist(p1, bins=50, color="#1f77b4")
+    ax.axvline(0.5, color="black", linestyle="dashed", label="p1 = 0.5")
+    ax.set_xlabel("ficture_p1 (dominant factor probability)")
+    ax.set_ylabel("transcripts")
+    ax.set_title("FICTURE per-transcript assignment confidence")
+    ax.legend()
+    common.save_current_fig(os.path.join(plots, "07_ficture_p1_hist.png"), dpi)
+
     if marker_file and os.path.isfile(marker_file) and "cell_type" in annotated:
-        ct, dom = common.dominant_celltypes(annotated["ficture_factor"], annotated["cell_type"])
-        n = annotated["ficture_factor"].value_counts()
-        summary = pd.DataFrame({
-            "factor": dom.index.astype(int),
-            "dominant_celltype": dom.values,
-            "n_transcripts": n.reindex(dom.index).to_numpy(),
-        })
+        qc_cfg = cfg.get("qc", {})
+        summary = common.celltype_qc_summary(annotated["ficture_factor"], annotated["cell_type"], qc_cfg)
+        summary = summary.rename(columns={"group": "factor"})
+        summary["factor"] = summary["factor"].astype(int)
         ct_path = os.path.join(outdir, "ficture_factor_celltypes.csv")
         summary.to_csv(ct_path, index=False)
         for row in summary.itertuples():
-            print(f"  factor {row.factor}: dominant cell type {row.dominant_celltype} "
-                  f"({row.n_transcripts} transcripts)")
-        print(f"Wrote per-factor dominant cell types to {ct_path}")
+            print(f"  factor {row.factor}: {row.qc_label} - dominant {row.dominant_celltype} "
+                  f"({row.dominant_fraction:.0%} of {row.n_marker_transcripts} marker transcripts, "
+                  f"entropy {row.entropy:.2f})")
+        n_clean = int((summary["qc_label"] == "clean").sum())
+        print(f"Wrote per-factor cell-type QC to {ct_path} ({n_clean}/{len(summary)} factors clean)")
+        common.plot_qc_label_barplot(summary, "factor", "dominant_fraction",
+                                     "FICTURE factor cell-type purity (clean vs mixed)",
+                                     os.path.join(plots, "08_ficture_factor_celltype_qc.png"),
+                                     dpi, qc_cfg)
 
     de_src = decode.replace(".pixel.tsv.gz", ".bulk_chisq.tsv")
     if os.path.isfile(de_src):
@@ -192,7 +219,6 @@ if ann is not None:
     else:
         print(f"  no pseudo-bulk DE table found at {de_src}")
 
-    model_id = os.path.basename(decode).split(".decode.")[0]
     rgb_tsv = os.path.join(os.path.dirname(decode), "figure", f"{model_id}.rgb.tsv")
     if os.path.isfile(rgb_tsv):
         rgb = pd.read_csv(rgb_tsv, sep="\t")

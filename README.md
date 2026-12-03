@@ -113,6 +113,30 @@ results/<exp_name>/
   (`ficture.external_model` + `ficture.external_cmap`, FICTURE-format files — prepare them
   manually from your reference/marker file); SFUMATO has no reference mode, so annotating
   its clusters with the marker file afterwards is the way to go.
+
+## QC
+
+With `marker_genes_file` set, every group (FICTURE factor, SFUMATO cluster per K, Leiden
+cluster) gets a cell-type QC label in the `*_celltypes*.csv` tables, driven by the `qc:`
+config section:
+
+- `clean` — one dominant cell type (`dominant_fraction >= qc.min_dominant_fraction`,
+  `entropy <= qc.max_entropy`)
+- `mixed` — marker transcripts spread over several cell types
+- `low_marker_coverage` — too few marker-gene transcripts (`marker_fraction` below
+  `qc.min_marker_fraction`)
+- `small` — fewer than `qc.min_group_transcripts` transcripts
+
+Each table carries `n_transcripts`, `n_marker_transcripts`, `marker_fraction`,
+`dominant_celltype`, `dominant_fraction`, `n_cell_types`, `entropy`, `qc_label`, and a
+colored barplot per method lands in `plots/` (`08_ficture_factor_celltype_qc.png`,
+`sfumato_K<k>_celltype_qc.png`, `13_leiden_celltype_qc.png`).
+
+Method-level QC without a marker file: `ficture_qc.csv` (mean `p1`, fraction of transcripts
+with `p1 >= 0.5`) + p1 histogram, and `sfumato_qc.csv` per K (bins, clusters, mean
+uncertainty, fraction of uncertain bins, cluster sizes) + uncertainty histograms. The
+segmentation-based pipeline already plots barcode QC filters (`plots/assignment`) and
+transcripts per cell (`plots/analysis`).
 - The `.tm4` project builder is vendored at
   `workflow/scripts/tissuumaps_builder.py` (from `make_tissuumaps_v4.py`), so
   this repo is self-contained.

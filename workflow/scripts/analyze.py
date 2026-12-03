@@ -67,6 +67,32 @@ if marker_file:
     sc.pl.dotplot(adata, marker_genes, groupby="leiden", standard_scale=None, figsize=(20, 3), show=False)
     common.save_current_fig(os.path.join(plots, "10_marker_genes_dotplot.png"), dpi)
 
+    # per-Leiden-cluster cell-type QC: annotate each cell with its dominant marker
+    # cell type (from marker-gene counts), then QC each cluster's distribution of
+    # those cell types (clean vs mixed)
+    import scipy.sparse as sp
+
+    g2c = common.load_gene_celltype_map(marker_file)
+    celltype_of_gene = pd.Series(adata.var_names.astype(str).map(g2c)).fillna("unassigned")
+    marker_mask = (celltype_of_gene != "unassigned").to_numpy()
+    if marker_mask.any():
+        X = adata.X if sp.issparse(adata.X) else sp.csr_matrix(adata.X)
+        dummies = pd.get_dummies(celltype_of_gene[marker_mask].reset_index(drop=True))
+        cell_ct = sp.csr_matrix(X[:, marker_mask]) @ sp.csr_matrix(dummies.to_numpy(dtype=float))
+        cell_ct_df = pd.DataFrame(cell_ct.toarray(), columns=dummies.columns)
+        dominant_cell = cell_ct_df.idxmax(axis=1).where(cell_ct_df.sum(axis=1) > 0, "unassigned")
+        qc_cfg = cfg.get("qc", {})
+        summary = common.celltype_qc_summary(adata.obs["leiden"].to_numpy(),
+                                             dominant_cell.to_numpy(), qc_cfg)
+        summary = summary.rename(columns={"group": "leiden"})
+        qc_path = os.path.join(common.results_dir(cfg), "leiden_cluster_celltypes.csv")
+        summary.to_csv(qc_path, index=False)
+        n_clean = int((summary["qc_label"] == "clean").sum())
+        print(f"Wrote Leiden cluster cell-type QC to {qc_path} ({n_clean}/{len(summary)} clusters clean)")
+        common.plot_qc_label_barplot(summary, "leiden", "dominant_fraction",
+                                     "Leiden cluster cell-type purity (clean vs mixed)",
+                                     os.path.join(plots, "13_leiden_celltype_qc.png"), dpi, qc_cfg)
+
 import squidpy as sq
 
 sq.gr.spatial_neighbors(adata, radius=ana.get("spatial_radius", 70.0))

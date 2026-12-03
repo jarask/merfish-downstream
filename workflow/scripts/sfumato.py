@@ -88,6 +88,7 @@ print("Running:", " ".join(cmd), f"(cwd={repo})")
 subprocess.run(cmd, check=True, cwd=repo)
 
 plotted = 0
+qc_rows = []
 for k in sfu.get("k_list", [15, 20, 25, 30]):
     bins = sorted(glob.glob(os.path.join(outroot, f"K{int(k)}", f"SVD{comp}",
                                          "*_binlevel_FULL.csv")))
@@ -95,6 +96,16 @@ for k in sfu.get("k_list", [15, 20, 25, 30]):
         print(f"  no bin-level output found for K={k}")
         continue
     bl = pd.read_csv(bins[0])
+    cluster_sizes = bl["cluster"].value_counts()
+    qc_rows.append({
+        "K": int(k),
+        "n_bins": int(len(bl)),
+        "n_clusters": int(bl["cluster"].nunique()),
+        "mean_uncertainty": float(bl["compl_p1"].mean()),
+        "frac_bins_uncertain": float((bl["compl_p1"] > 0.5).mean()),
+        "min_cluster_bins": int(cluster_sizes.min()),
+        "median_cluster_bins": float(cluster_sizes.median()),
+    })
     fig, ax = plt.subplots(figsize=(16, 16))
     ax.scatter(bl["x"], bl["y"], s=2, c=bl["color_hard"])
     ax.set_aspect("equal")
@@ -106,10 +117,26 @@ for k in sfu.get("k_list", [15, 20, 25, 30]):
     ax.set_title(f"SFUMATO assignment uncertainty 1-p1 (K={k})")
     fig.colorbar(sc, ax=ax, shrink=0.6)
     common.save_current_fig(os.path.join(plots, f"sfumato_K{int(k)}_uncertainty.png"), dpi)
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.hist(bl["compl_p1"], bins=50, color="#9467bd")
+    ax.axvline(0.5, color="black", linestyle="dashed", label="uncertain (>0.5)")
+    ax.set_xlabel("compl_p1 (1 - p1)")
+    ax.set_ylabel("bins")
+    ax.set_title(f"SFUMATO bin uncertainty distribution (K={k})")
+    ax.legend()
+    common.save_current_fig(os.path.join(plots, f"sfumato_K{int(k)}_uncertainty_hist.png"), dpi)
     plotted += 1
     h5ads = glob.glob(os.path.join(os.path.dirname(bins[0]), "*_FULL.h5ad"))
     for h5ad in h5ads:
         print(f"  K={k} bin-level AnnData: {h5ad}")
+if qc_rows:
+    sfumato_qc = pd.DataFrame(qc_rows)
+    sfumato_qc.to_csv(os.path.join(workdir, "sfumato_qc.csv"), index=False)
+    print(f"Wrote SFUMATO per-K QC to {os.path.join(workdir, 'sfumato_qc.csv')}")
+    for row in sfumato_qc.itertuples():
+        print(f"  K={row.K}: {row.n_bins} bins, {row.n_clusters} clusters, "
+              f"mean uncertainty {row.mean_uncertainty:.3f}, "
+              f"{row.frac_bins_uncertain:.0%} bins uncertain")
 if plotted == 0:
     common.save_placeholder_fig(os.path.join(plots, "00_sfumato_clusters.png"), dpi,
                                 "no SFUMATO bin-level output found")
@@ -144,22 +171,26 @@ marker_file = common.marker_genes_file(cfg)
 if marker_file and os.path.isfile(marker_file):
     g2c = common.load_gene_celltype_map(marker_file)
     ann["cell_type"] = ann["gene"].map(g2c).fillna("unassigned")
+    qc_cfg = cfg.get("qc", {})
     for k in sfu.get("k_list", [15, 20, 25, 30]):
-        col = f"sfumato_cluster_K{int(k)}"
+        k = int(k)
+        col = f"sfumato_cluster_K{k}"
         if col not in ann.columns:
             continue
-        ct, dom = common.dominant_celltypes(ann[col], ann["cell_type"])
-        n = ann[col].value_counts()
-        summary = pd.DataFrame({
-            "cluster": dom.index.astype(int),
-            "dominant_celltype": dom.values,
-            "n_transcripts": n.reindex(dom.index).to_numpy(),
-        })
-        ct_path = os.path.join(workdir, f"sfumato_cluster_celltypes_K{int(k)}.csv")
+        summary = common.celltype_qc_summary(ann[col], ann["cell_type"], qc_cfg)
+        summary = summary.rename(columns={"group": "cluster"})
+        summary["cluster"] = summary["cluster"].astype(int)
+        ct_path = os.path.join(workdir, f"sfumato_cluster_celltypes_K{k}.csv")
         summary.to_csv(ct_path, index=False)
         for row in summary.itertuples():
-            print(f"  K={int(k)} cluster {row.cluster}: dominant cell type "
-                  f"{row.dominant_celltype} ({row.n_transcripts} transcripts)")
+            print(f"  K={k} cluster {row.cluster}: {row.qc_label} - dominant "
+                  f"{row.dominant_celltype} ({row.dominant_fraction:.0%} of "
+                  f"{row.n_marker_transcripts} marker transcripts, entropy {row.entropy:.2f})")
+        n_clean = int((summary["qc_label"] == "clean").sum())
+        print(f"  K={k}: {n_clean}/{len(summary)} clusters clean -> {ct_path}")
+        common.plot_qc_label_barplot(summary, "cluster", "dominant_fraction",
+                                     f"SFUMATO K={k} cluster cell-type purity (clean vs mixed)",
+                                     os.path.join(plots, f"sfumato_K{k}_celltype_qc.png"), dpi, qc_cfg)
 
 ann.to_csv(ann_path, index=False)
 print(f"Wrote per-transcript SFUMATO clusters to {ann_path}")

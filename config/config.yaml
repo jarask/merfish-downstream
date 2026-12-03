@@ -19,6 +19,18 @@ plot_dpi: 300
 # analysis.marker_genes_file is still honored as a fallback.
 marker_genes_file: null
 
+# --- QC thresholds -------------------------------------------------------------
+# Per-group (FICTURE factor / SFUMATO cluster / Leiden cluster) cell-type QC:
+# a group is "clean" when its marker-gene transcripts are dominated by one cell
+# type, "mixed" when the cell-type distribution is spread out, plus
+# "low_marker_coverage" (too few marker transcripts) and "small" (too few
+# transcripts overall).
+qc:
+  min_group_transcripts: 20     # groups with fewer transcripts -> "small"
+  min_marker_fraction: 0.2      # marker-gene share of transcripts required for a cell-type call
+  min_dominant_fraction: 0.6    # dominant cell-type share required for "clean"
+  max_entropy: 0.7              # normalized cell-type entropy allowed for "clean" (higher = more mixed)
+
 # --- step 1: segmentation (Cellpose-SAM v2, GPU recommended) ----------------
 segmentation:
   stainings: ["polyT", "DAPI"]     # mosaic channels to load
