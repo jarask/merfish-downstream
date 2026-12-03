@@ -1,0 +1,61 @@
+# Configuration for the merfish-downstream snakemake workflow.
+# Override any value on the command line, e.g.:
+#   pixi run snake --cores 8 --config exp_name=20261116-MELA-R-C-1
+# or use a second config file:
+#   pixi run snake --cores 8 --configfile config/config.yaml config/config.local.yaml
+
+# --- experiment -------------------------------------------------------------
+exp_name: "20261116-MELA-R-C-1"
+base_path: "/mnt/d/merfish/MerfishAnalysis/analysis"
+# outputs go to <results_dir>/<exp_name>/ (relative to the repo root unless absolute)
+results_dir: "results"
+# folder with mosaic_<staining>.npy relative to the experiment folder
+# (GenerateMosaic_old is used as fallback)
+mosaic_folder: "GenerateMosaic"
+plot_dpi: 300
+
+# --- step 1: segmentation (Cellpose-SAM v2, GPU recommended) ----------------
+segmentation:
+  stainings: ["polyT", "DAPI"]     # mosaic channels to load
+  segmentation_channel: null       # channel used as Cellpose input (default: first of stainings)
+  cellpose_model: "cpsam_v2"       # cellpose 4 pretrained_model, e.g. cpsam_v2, cpsam, cpdino
+  cellpose_diameter: null          # null lets Cellpose-SAM estimate the diameter
+  gpu: true                        # set false to run on CPU (very slow)
+  tophat_radius: 0                 # white top-hat radius before segmentation; 0 skips the filter
+  rescale_max: 20000.0             # rescale intensities to [0, this]; <= 0 skips rescaling
+  z_plane: null                    # if the mosaic npy is a z-stack, use this plane instead of max projection
+  polygon_workers: null            # processes for polygon extraction (default: all CPUs)
+
+# --- barcode filtering (applied while loading ExportBarcodes/barcodes.csv) ---
+filter_barcodes:
+  enabled: false
+  mean_intensity_threshold: 0.0
+  max_intensity_threshold: 0.0
+  area_threshold: 0.0
+  mean_distance_threshold: .inf
+  min_distance_threshold: .inf
+  keep_controls: false             # keep Blank/NEGCTRL barcodes as genes
+
+# --- step 2: transcript assignment ------------------------------------------
+assignment:
+  no_swap_axes: false              # default transposes coords: x = y_pixel, y = x_pixel
+  min_transcripts: 5              # minimum transcripts per cell to keep
+
+# --- step 3: proseg refinement (optional) ------------------------------------
+proseg:
+  enabled: true
+  executable: "proseg"             # pixi-installed proseg binary (writes a SpatialData zarr)
+  nthreads: null
+  voxel_size: null                 # in mosaic-pixel units; null = proseg default
+  samples: null                    # sampler iterations
+
+# --- step 4: scanpy/squidpy analysis -----------------------------------------
+analysis:
+  skip: false
+  leiden_resolutions: [0.5, 0.7, 0.8, 1.0]
+  marker_genes_file: null          # optional marker table (cellType + symbol/geneNames columns)
+  spatial_radius: 70.0             # radius for squidpy spatial neighbors
+
+# --- step 5: TissUUmaps v4 project (.tm4) ------------------------------------
+tissuumaps:
+  skip: false

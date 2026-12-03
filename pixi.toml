@@ -1,0 +1,44 @@
+[workspace]
+channels = ["conda-forge", "bioconda"]
+name = "merfish-downstream"
+platforms = [
+    { platform = "linux-64", cuda = "13.0" }
+]
+version = "0.1.0"
+
+[tasks]
+# Run the workflow. config/config.yaml is picked up automatically; extra args
+# are appended, e.g.:  pixi run snake --cores 8
+snake = "snakemake --cores 1"
+# Run a single step by naming its output, e.g.:
+#   pixi run snake results/<exp_name>/adata.h5ad --cores 8
+dag = "snakemake --dag | dot -Tpng > workflow_dag.png"
+
+[dependencies]
+python = "3.12.*"
+snakemake = ">=9.27.2,<10"
+numpy = "*"
+pandas = "*"
+scipy = "*"
+geopandas = "*"
+shapely = "*"
+pyarrow = "*"
+tifffile = "*"
+matplotlib = "*"
+scikit-image = "*"
+scanpy = "*"
+leidenalg = "*"
+igraph = "*"
+squidpy = "*"
+spatialdata = "*"
+spatialdata-plot = "*"
+seaborn = "*"
+ome-zarr = "*"
+
+[target.linux-64.dependencies]
+rust-proseg = "*"
+
+[pypi-dependencies]
+cellpose = "*"  # conda-forge build often lacks the GPU torch pairing
+torch = { version = "*", index = "https://download.pytorch.org/whl/cu130" }
+torchvision = { version = "*", index = "https://download.pytorch.org/whl/cu130" }

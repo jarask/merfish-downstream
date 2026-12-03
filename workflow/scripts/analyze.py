@@ -1,0 +1,89 @@
+"""Rule: analysis - scanpy/squidpy preprocessing, UMAP, Leiden, spatial stats.
+
+Input AnnData is the proseg table when proseg is enabled, otherwise the assigned
+one (see adata_source() in the Snakefile). See workflow/rules/04_analysis.smk.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import scanpy as sc
+import seaborn as sns
+
+import common
+
+cfg = snakemake.config
+ana = cfg["analysis"]
+dpi = cfg.get("plot_dpi", 200)
+
+plots = snakemake.output.plots
+os.makedirs(plots, exist_ok=True)
+
+adata = sc.read_h5ad(snakemake.input.adata)
+
+transcript_counts = np.asarray(adata.X.sum(axis=1)).ravel()
+pd.DataFrame({"cell_id": adata.obs_names.astype(str), "n_transcripts": transcript_counts}).to_csv(
+    snakemake.output.transcripts_csv, index=False)
+mean_v = float(np.mean(transcript_counts))
+median_v = float(np.median(transcript_counts))
+fig, ax = plt.subplots(figsize=(8, 5))
+sns.histplot(transcript_counts, kde=True, ax=ax)
+ax.axvline(mean_v, color="red", linestyle="dashed", label=f"mean = {mean_v:.1f}")
+ax.axvline(median_v, color="black", linestyle="dotted", label=f"median = {median_v:.0f}")
+ax.legend()
+ax.set_title("Distribution of transcript counts per cell")
+common.save_current_fig(os.path.join(plots, "06_transcript_counts_per_cell.png"), dpi)
+print(f"  transcripts per cell: mean {mean_v:.1f}, median {median_v:.0f} "
+      f"-> {snakemake.output.transcripts_csv}")
+
+sc.pp.normalize_total(adata)
+sc.pp.log1p(adata)
+sc.pp.neighbors(adata)
+sc.tl.umap(adata)
+
+for res in ana.get("leiden_resolutions", [0.5, 0.7, 0.8, 1.0]):
+    key = f"leiden_res_{res:4.2f}"
+    sc.tl.leiden(adata, key_added=key, resolution=res, flavor="igraph")
+
+# plots and the TissUUmaps coloring use the lowest resolution by default
+primary_key = f"leiden_res_{min(ana.get('leiden_resolutions', [0.5])):4.2f}"
+adata.obs["leiden"] = adata.obs[primary_key]
+
+sc.pl.umap(adata, color="leiden", show=False)
+common.save_current_fig(os.path.join(plots, "08_umap_leiden.png"), dpi)
+
+sc.tl.rank_genes_groups(adata, groupby="leiden")
+sc.pl.rank_genes_groups(adata, groupby="leiden", ncols=3, n_genes=10, show=False)
+common.save_current_fig(os.path.join(plots, "09_rank_genes_groups.png"), dpi)
+
+if ana.get("marker_genes_file"):
+    marker_genes = common.load_marker_genes(ana["marker_genes_file"])
+    sc.pl.dotplot(adata, marker_genes, groupby="leiden", standard_scale=None, figsize=(20, 3), show=False)
+    common.save_current_fig(os.path.join(plots, "10_marker_genes_dotplot.png"), dpi)
+
+import squidpy as sq
+
+sq.gr.spatial_neighbors(adata, radius=ana.get("spatial_radius", 70.0))
+sq.pl.spatial_scatter(adata, color="leiden", connectivity_key="spatial_connectivities",
+                      edges_color="black", shape=None, edges_width=1, size=6)
+common.save_current_fig(os.path.join(plots, "11_spatial_scatter_leiden.png"), dpi)
+
+if adata.obs["leiden"].nunique() >= 2:
+    sq.gr.nhood_enrichment(adata, cluster_key="leiden")
+    sq.pl.nhood_enrichment(adata, cluster_key="leiden")
+    common.save_current_fig(os.path.join(plots, "12_nhood_enrichment.png"), dpi)
+else:
+    print("  skipping nhood_enrichment: fewer than 2 leiden clusters")
+    common.save_placeholder_fig(os.path.join(plots, "12_nhood_enrichment.png"), dpi,
+                                "skipped: fewer than 2 leiden clusters")
+
+sq.gr.spatial_autocorr(adata, mode="moran", n_perms=100, n_jobs=1)
+adata.uns["moranI"].to_csv(snakemake.output.morans_csv)
+
+adata.write_h5ad(snakemake.output.h5ad)
+print(f"Saved AnnData to {snakemake.output.h5ad}")

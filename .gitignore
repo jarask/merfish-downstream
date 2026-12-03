@@ -1,0 +1,7 @@
+.pixi/
+.snakemake/
+__pycache__/
+*.pyc
+results/
+workflow_dag.png
+config/config.local.yaml
