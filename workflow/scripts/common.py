@@ -276,3 +276,105 @@ def load_marker_genes(marker_genes_file):
     marker_df = pd.read_table(marker_genes_file)
     symbol_col = "geneNames" if "geneNames" in marker_df.columns else "symbol"
     return marker_df.groupby("cellType")[symbol_col].apply(list).to_dict()
+
+
+def marker_genes_file(cfg):
+    """Marker table path: top-level marker_genes_file, falling back to analysis.marker_genes_file."""
+    return cfg.get("marker_genes_file") or cfg.get("analysis", {}).get("marker_genes_file")
+
+
+def load_gene_celltype_map(marker_file):
+    """gene -> cellType map from a marker table (cellType + geneNames/symbol columns).
+
+    A gene listed for several cell types keeps its first occurrence (file order).
+    """
+    marker_df = pd.read_table(marker_file)
+    symbol_col = "geneNames" if "geneNames" in marker_df.columns else "symbol"
+    m = marker_df.dropna(subset=[symbol_col, "cellType"])
+    m = m[~m[symbol_col].duplicated(keep="first")]
+    return dict(zip(m[symbol_col], m["cellType"]))
+
+
+QC_LABEL_COLORS = {
+    "clean": "#2ca02c",
+    "mixed": "#d62728",
+    "low_marker_coverage": "#ff7f0e",
+    "small": "#7f7f7f",
+}
+
+
+def celltype_qc_summary(labels, cell_types, qc_cfg):
+    """Per-group QC of the marker cell-type annotation (clean vs mixed).
+
+    labels / cell_types are aligned Series (e.g. a ficture_factor / sfumato_cluster /
+    leiden column and the cell_type column). Returns one row per group with
+    n_transcripts, n_marker_transcripts, marker_fraction, dominant_celltype,
+    dominant_fraction, n_cell_types, entropy (normalized to [0, 1]) and qc_label:
+      small                 - fewer than qc.min_group_transcripts transcripts
+      low_marker_coverage   - marker_fraction below qc.min_marker_fraction
+      clean                 - dominant_fraction >= qc.min_dominant_fraction and entropy <= qc.max_entropy
+      mixed                 - everything else
+    """
+    qc_cfg = qc_cfg or {}
+    min_marker_fraction = float(qc_cfg.get("min_marker_fraction", 0.2))
+    min_dominant_fraction = float(qc_cfg.get("min_dominant_fraction", 0.6))
+    max_entropy = float(qc_cfg.get("max_entropy", 0.7))
+    min_group = int(qc_cfg.get("min_group_transcripts", 20))
+
+    frame = pd.DataFrame({"label": np.asarray(labels), "cell_type": np.asarray(cell_types)})
+    ct = pd.crosstab(frame["label"], frame["cell_type"])
+    marker = ct.drop(columns=["unassigned"], errors="ignore")
+    n_total = ct.sum(axis=1)
+    n_marker = marker.sum(axis=1)
+    marker_fraction = (n_marker / n_total).fillna(0.0)
+    dominant = marker.idxmax(axis=1).where(n_marker > 0, "unassigned")
+    dominant_fraction = (marker.max(axis=1) / n_marker.where(n_marker > 0)).fillna(0.0)
+    n_cell_types = (marker > 0).sum(axis=1)
+    p = marker.div(n_marker.where(n_marker > 0), axis=0).fillna(0.0)
+    h = -(p * np.log2(p.where(p > 0, 1.0))).sum(axis=1)
+    # normalize by the number of cell types observed in the group itself, so
+    # entropy 1.0 = perfectly mixed among the types present in that group
+    entropy = h / np.log2(n_cell_types.where(n_cell_types > 1, 2.0))
+    entropy = entropy.where(n_cell_types > 1, 0.0)
+
+    out = pd.DataFrame({
+        "group": ct.index,
+        "n_transcripts": n_total.to_numpy(),
+        "n_marker_transcripts": n_marker.to_numpy(),
+        "marker_fraction": marker_fraction.to_numpy(),
+        "dominant_celltype": dominant.to_numpy(),
+        "dominant_fraction": dominant_fraction.to_numpy(),
+        "n_cell_types": n_cell_types.to_numpy(),
+        "entropy": entropy.to_numpy(),
+    })
+
+    def _label(row):
+        if row["n_transcripts"] < min_group:
+            return "small"
+        if row["marker_fraction"] < min_marker_fraction:
+            return "low_marker_coverage"
+        if row["dominant_fraction"] >= min_dominant_fraction and row["entropy"] <= max_entropy:
+            return "clean"
+        return "mixed"
+
+    out["qc_label"] = [_label(row) for _, row in out.iterrows()]
+    return out
+
+
+def plot_qc_label_barplot(summary, group_col, value_col, title, path, dpi, qc_cfg):
+    """Barplot of a per-group QC value (e.g. dominant_fraction), colored by qc_label."""
+    qc_cfg = qc_cfg or {}
+    fig, ax = plt.subplots(figsize=(max(8, len(summary) * 0.5), 5))
+    colors = [QC_LABEL_COLORS.get(label, "#cccccc") for label in summary["qc_label"]]
+    ax.bar(summary[group_col].astype(str), summary[value_col], color=colors)
+    thresh = float(qc_cfg.get("min_dominant_fraction", 0.6))
+    ax.axhline(thresh, color="black", linestyle="dashed",
+               label=f"clean threshold ({thresh})")
+    ax.set_xlabel(group_col)
+    ax.set_ylabel(value_col)
+    ax.set_title(title)
+    ax.tick_params(axis="x", rotation=90)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in QC_LABEL_COLORS.values()]
+    ax.legend(handles, QC_LABEL_COLORS.keys(), title="qc_label", loc="upper right")
+    fig.tight_layout()
+    save_current_fig(path, dpi)

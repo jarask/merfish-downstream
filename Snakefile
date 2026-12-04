@@ -22,12 +22,16 @@ PLOTS = os.path.join(RESULTS, "plots")
 SEG_DIR = os.path.join(RESULTS, "segmentation")
 PROSEG_DIR = os.path.join(RESULTS, "proseg")
 TM_DIR = os.path.join(RESULTS, "tissuumaps")
+FICTURE_DIR = os.path.join(RESULTS, "ficture")
+SFUMATO_DIR = os.path.join(RESULTS, "sfumato")
 
 SEG = config.get("segmentation", {})
 FILTER = config.get("filter_barcodes", {})
 PROSEG = config.get("proseg", {})
 ANALYSIS = config.get("analysis", {})
 TISSUUMAPS = config.get("tissuumaps", {})
+FICTURE = config.get("ficture", {})
+SFUMATO = config.get("sfumato", {})
 
 SCRIPTS = os.path.join(workflow.basedir, "workflow", "scripts")
 
@@ -52,12 +56,35 @@ def _proseg_zarr(wildcards):
     return []
 
 
+def _ficture_transcripts(wildcards=None):
+    # per-transcript FICTURE factor annotation, added to the TissUUmaps barcodes.csv
+    if FICTURE.get("enabled", False):
+        return [f"{FICTURE_DIR}/transcripts_ficture.csv"]
+    return []
+
+
+def _sfumato_transcripts(wildcards=None):
+    # per-transcript SFUMATO cluster annotation, added to the TissUUmaps barcodes.csv
+    if SFUMATO.get("enabled", False):
+        return [f"{SFUMATO_DIR}/transcripts_sfumato.csv"]
+    return []
+
+
 def _all_inputs(wildcards=None):
+    inputs = []
     if not TISSUUMAPS.get("skip", False):
-        return [f"{TM_DIR}/{EXP}.tm4", f"{TM_DIR}.zip"]
-    if not ANALYSIS.get("skip", False):
-        return [f"{RESULTS}/adata.h5ad"]
-    return [adata_source()]
+        inputs += [f"{TM_DIR}/{EXP}.tm4", f"{TM_DIR}.zip"]
+    elif not ANALYSIS.get("skip", False):
+        inputs += [f"{RESULTS}/adata.h5ad"]
+    else:
+        inputs += [adata_source()]
+    # segmentation-free branches run straight off the barcodes, in parallel to
+    # the segmentation-based pipeline
+    if FICTURE.get("enabled", False):
+        inputs.append(FICTURE_DIR)
+    if SFUMATO.get("enabled", False):
+        inputs.append(f"{SFUMATO_DIR}/results")
+    return inputs
 
 
 rule all:
@@ -70,3 +97,5 @@ include: "workflow/rules/02_assignment.smk"
 include: "workflow/rules/03_proseg.smk"
 include: "workflow/rules/04_analysis.smk"
 include: "workflow/rules/05_tissuumaps.smk"
+include: "workflow/rules/06_ficture.smk"
+include: "workflow/rules/07_sfumato.smk"

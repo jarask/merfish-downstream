@@ -41,26 +41,38 @@ common.save_current_fig(os.path.join(plots, "06_transcript_counts_per_cell.png")
 print(f"  transcripts per cell: mean {mean_v:.1f}, median {median_v:.0f} "
       f"-> {snakemake.output.transcripts_csv}")
 
-sc.pp.normalize_total(adata)
-sc.pp.log1p(adata)
+normalization = ana.get("normalization", "scanpy")
+if normalization == "spanorm":
+    # SpaNorm (via spanormpy, the Python port of the R package): spatially-aware
+    # library-size normalisation. Raw counts stay in layers["counts"], the
+    # log-normalised adjusted counts in layers["logcounts"] replace X, and the
+    # scanpy neighbors/UMAP/Leiden below run on them as usual.
+    import spanormpy as sn
 
-# Workaround for scanpy 1.12 + umap 0.6 + numba 0.68: at larger n_obs scanpy hands
-# umap non-C-contiguous knn arrays, and umap's numba compute_membership_strengths
-# requires C-contiguous float32 knn_dists (TypingError otherwise). Force contiguity.
-import umap.umap_
-
-_orig_fuzzy_simplicial_set = umap.umap_.fuzzy_simplicial_set
-
-
-def _fuzzy_simplicial_set_contiguous_knn(*args, **kwargs):
-    for key in ("knn_indices", "knn_dists"):
-        if kwargs.get(key) is not None:
-            kwargs[key] = np.ascontiguousarray(kwargs[key])
-    return _orig_fuzzy_simplicial_set(*args, **kwargs)
-
-
-umap.umap_.fuzzy_simplicial_set = _fuzzy_simplicial_set_contiguous_knn
-
+    adata.layers["counts"] = adata.X.copy()
+    sp = ana.get("spanorm", {})
+    prop = sp.get("filter_genes_prop")
+    if prop:
+        sn.filter_genes(adata, prop=float(prop))
+        print(f"SpaNorm: kept genes expressed in >= {float(prop):.0%} of cells "
+              f"({adata.n_vars} genes remain)")
+    kwargs = {k: v for k, v in sp.items()
+              if k in ("sample_p", "df_tps", "adj_method", "backend", "n_jobs",
+                       "random_state", "lambda_a", "scale_factor", "tol", "maxit_nb")
+              and v is not None}
+    print(f"SpaNorm: spanorm(backend={kwargs.get('backend', 'auto')}, "
+          f"df_tps={kwargs.get('df_tps', 6)}, adj_method={kwargs.get('adj_method', 'auto')})")
+    sn.spanorm(adata, **kwargs)
+    adata.X = adata.layers["logcounts"]
+    sf = adata.obs.get("spanorm_size_factors")
+    if sf is not None:
+        print(f"SpaNorm size factors: min {sf.min():.3f}, median {sf.median():.3f}, "
+              f"max {sf.max():.3f}")
+    print(f"SpaNorm done: {adata.n_obs} cells x {adata.n_vars} genes, "
+          f"log-normalised counts in layers['logcounts']")
+else:
+    sc.pp.normalize_total(adata)
+    sc.pp.log1p(adata)
 sc.pp.neighbors(adata)
 sc.tl.umap(adata)
 
@@ -79,10 +91,37 @@ sc.tl.rank_genes_groups(adata, groupby="leiden")
 sc.pl.rank_genes_groups(adata, groupby="leiden", ncols=3, n_genes=10, show=False)
 common.save_current_fig(os.path.join(plots, "09_rank_genes_groups.png"), dpi)
 
-if ana.get("marker_genes_file"):
-    marker_genes = common.load_marker_genes(ana["marker_genes_file"])
+marker_file = common.marker_genes_file(cfg)
+if marker_file:
+    marker_genes = common.load_marker_genes(marker_file)
     sc.pl.dotplot(adata, marker_genes, groupby="leiden", standard_scale=None, figsize=(20, 3), show=False)
     common.save_current_fig(os.path.join(plots, "10_marker_genes_dotplot.png"), dpi)
+
+    # per-Leiden-cluster cell-type QC: annotate each cell with its dominant marker
+    # cell type (from marker-gene counts), then QC each cluster's distribution of
+    # those cell types (clean vs mixed)
+    import scipy.sparse as sp
+
+    g2c = common.load_gene_celltype_map(marker_file)
+    celltype_of_gene = pd.Series(adata.var_names.astype(str).map(g2c)).fillna("unassigned")
+    marker_mask = (celltype_of_gene != "unassigned").to_numpy()
+    if marker_mask.any():
+        X = adata.X if sp.issparse(adata.X) else sp.csr_matrix(adata.X)
+        dummies = pd.get_dummies(celltype_of_gene[marker_mask].reset_index(drop=True))
+        cell_ct = sp.csr_matrix(X[:, marker_mask]) @ sp.csr_matrix(dummies.to_numpy(dtype=float))
+        cell_ct_df = pd.DataFrame(cell_ct.toarray(), columns=dummies.columns)
+        dominant_cell = cell_ct_df.idxmax(axis=1).where(cell_ct_df.sum(axis=1) > 0, "unassigned")
+        qc_cfg = cfg.get("qc", {})
+        summary = common.celltype_qc_summary(adata.obs["leiden"].to_numpy(),
+                                             dominant_cell.to_numpy(), qc_cfg)
+        summary = summary.rename(columns={"group": "leiden"})
+        qc_path = os.path.join(common.results_dir(cfg), "leiden_cluster_celltypes.csv")
+        summary.to_csv(qc_path, index=False)
+        n_clean = int((summary["qc_label"] == "clean").sum())
+        print(f"Wrote Leiden cluster cell-type QC to {qc_path} ({n_clean}/{len(summary)} clusters clean)")
+        common.plot_qc_label_barplot(summary, "leiden", "dominant_fraction",
+                                     "Leiden cluster cell-type purity (clean vs mixed)",
+                                     os.path.join(plots, "13_leiden_celltype_qc.png"), dpi, qc_cfg)
 
 import squidpy as sq
 

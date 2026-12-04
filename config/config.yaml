@@ -13,6 +13,23 @@ results_dir: "results"
 # (GenerateMosaic_old is used as fallback)
 mosaic_folder: "GenerateMosaic"
 plot_dpi: 300
+# marker table with cellType + geneNames/symbol columns (tab-separated).
+# Used to add a cell_type column to the TissUUmaps barcodes.csv and to annotate
+# FICTURE factors / SFUMATO clusters with their dominant cell type.
+# analysis.marker_genes_file is still honored as a fallback.
+marker_genes_file: null
+
+# --- QC thresholds -------------------------------------------------------------
+# Per-group (FICTURE factor / SFUMATO cluster / Leiden cluster) cell-type QC:
+# a group is "clean" when its marker-gene transcripts are dominated by one cell
+# type, "mixed" when the cell-type distribution is spread out, plus
+# "low_marker_coverage" (too few marker transcripts) and "small" (too few
+# transcripts overall).
+qc:
+  min_group_transcripts: 20     # groups with fewer transcripts -> "small"
+  min_marker_fraction: 0.2      # marker-gene share of transcripts required for a cell-type call
+  min_dominant_fraction: 0.6    # dominant cell-type share required for "clean"
+  max_entropy: 0.7              # normalized cell-type entropy allowed for "clean" (higher = more mixed)
 
 # --- step 1: segmentation (Cellpose-SAM v2, GPU recommended) ----------------
 segmentation:
@@ -52,6 +69,22 @@ proseg:
 # --- step 4: scanpy/squidpy analysis -----------------------------------------
 analysis:
   skip: false
+  # normalization before neighbors/UMAP/Leiden:
+  #   "scanpy"  - sc.pp.normalize_total + log1p (traditional single-cell)
+  #   "spanorm" - SpaNorm spatially-aware normalization via spanormpy (Python port
+  #               of the R package SpaNorm). Expects raw counts in adata.X and
+  #               coordinates in adata.obsm["spatial"]; writes log-normalised
+  #               adjusted counts to layers["logcounts"], which then replace X.
+  #               UMAP/Leiden/etc. continue in scanpy as usual afterwards.
+  normalization: "scanpy"
+  spanorm:                         # only used when normalization: "spanorm"
+    filter_genes_prop: null        # e.g. 0.2 keeps genes expressed in >= 20% of cells before fitting
+    sample_p: 0.25                 # max proportion of cells sampled for model fitting
+    df_tps: 6                      # thin-plate spline df (spatial smoothness of the fit)
+    adj_method: "auto"             # auto (= logpac), logpac, pearson, medbio, meanbio
+    backend: "auto"                # auto (GPU when a CUDA torch is present), cpu, gpu
+    n_jobs: null                   # parallel jobs; null = spanormpy default
+    random_state: 0
   leiden_resolutions: [0.5, 0.7, 0.8, 1.0]
   marker_genes_file: null          # optional marker table (cellType + symbol/geneNames columns)
   spatial_radius: 70.0             # radius for squidpy spatial neighbors
@@ -59,3 +92,57 @@ analysis:
 # --- step 5: TissUUmaps v4 project (.tm4) ------------------------------------
 tissuumaps:
   skip: false
+
+# --- step 6: FICTURE (optional, segmentation-free) ----------------------------
+# FICTURE (seqscope/ficture, pip package `ficture`) learns spatial factors from
+# the raw transcripts on a hexagonal grid and decodes them at pixel level.
+# Runs directly on ExportBarcodes/barcodes.csv, no segmentation needed.
+# Also writes transcripts_ficture.csv (per-transcript ficture_factor, used as a
+# barcode column in TissUUmaps), pseudobulk_ficture.csv and ficture_de_bulk.tsv.
+# Both segmentation-free steps honor assignment.no_swap_axes for coordinates.
+ficture:
+  enabled: false
+  executable: "ficture"           # pixi-installed ficture CLI
+  major_axis: "Y"                  # axis the exported transcript TSV is sorted by (X or Y)
+  mu_scale: null                   # coordinate units per um (e.g. 1000 for nm, 1/pixel_size_um
+                                   # for pixels); null = coordinates already in um
+  train_width: 12                  # hexagon flat-to-flat width in um (comma-separated for several)
+  n_factor: 12                     # number of LDA factors (comma-separated for several)
+  fit_width: null                  # hexagon width for pixel decoding (um); null = same as train_width
+  anchor_res: 4                    # anchor point spacing for decoding (um)
+  min_ct_feature: 20               # drop genes with total count below this
+  seed: 1
+  threads: 4                       # threads per ficture process
+  n_jobs: 4                        # parallel make jobs inside ficture run_together
+  plot_each_factor: false
+  # projection mode: decode pixels with an external model (e.g. cell-type profiles
+  # built from a reference or the marker file) instead of unsupervised LDA.
+  # Both files must be in FICTURE's own format; when set, only decoding runs.
+  external_model: null             # path to a FICTURE model matrix (genes x factors)
+  external_cmap: null              # path to the matching color scheme file
+
+# --- step 7: SFUMATO (optional, segmentation-free) ----------------------------
+# SFUMATO (ale2sia-g/SFUMATO) bins transcripts, embeds bins with sparse SVD and
+# fits an oversampled Bayesian Gaussian mixture on GPU, cut at each k_list value.
+# Runs directly on ExportBarcodes/barcodes.csv, no segmentation needed.
+sfumato:
+  enabled: false
+  repo_path: "tools/SFUMATO"       # local clone; cloned by the sfumato_setup rule when missing
+  repo_commit: "main"              # branch/commit to check out when cloning
+  repo_url: "https://github.com/ale2sia-g/SFUMATO.git"
+  columns: {x: "x", y: "y", gene: "gene"}   # column names in the exported transcript CSV
+  bin_width: 40                    # bin size in x/y units; wider = niche level, smaller = cell level
+  factor: 8
+  min_genes_per_bin: 120
+  comp: 10                         # sparse SVD components
+  k_list: [15, 20, 25, 30]         # cluster resolutions (one shared BGM is cut at each K)
+  bgm_oversample: 1.5
+  alpha: 1.0
+  seed: 8
+  save_p2r: false                  # also save Points2Regions clustering in the cache
+  save_transcript_proba: true      # per-transcript posteriors; needed for the
+                                   # sfumato_cluster_K* columns in TissUUmaps (large file)
+  merge_method: "complete"
+  merge_metric: "cosine"
+  bgm_weight_prior: 1
+  umap: false                      # also render UMAP embedding plots (needs umap-learn)
