@@ -43,6 +43,24 @@ print(f"  transcripts per cell: mean {mean_v:.1f}, median {median_v:.0f} "
 
 sc.pp.normalize_total(adata)
 sc.pp.log1p(adata)
+
+# Workaround for scanpy 1.12 + umap 0.6 + numba 0.68: at larger n_obs scanpy hands
+# umap non-C-contiguous knn arrays, and umap's numba compute_membership_strengths
+# requires C-contiguous float32 knn_dists (TypingError otherwise). Force contiguity.
+import umap.umap_
+
+_orig_fuzzy_simplicial_set = umap.umap_.fuzzy_simplicial_set
+
+
+def _fuzzy_simplicial_set_contiguous_knn(*args, **kwargs):
+    for key in ("knn_indices", "knn_dists"):
+        if kwargs.get(key) is not None:
+            kwargs[key] = np.ascontiguousarray(kwargs[key])
+    return _orig_fuzzy_simplicial_set(*args, **kwargs)
+
+
+umap.umap_.fuzzy_simplicial_set = _fuzzy_simplicial_set_contiguous_knn
+
 sc.pp.neighbors(adata)
 sc.tl.umap(adata)
 
