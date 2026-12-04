@@ -236,8 +236,8 @@ def assign_transcripts(gdf, df, assigned_out, plot_path, dpi):
     assigned.to_parquet(assigned_out)
 
     fig, ax = plt.subplots(figsize=(20, 20))
-    gdf.plot(ax=ax, facecolor="#eeeeee", edgecolor="black", linewidth=0.2)
-    ax.scatter(assigned["x"], assigned["y"], c=assigned["cell_id"], s=1.0, cmap="nipy_spectral")
+    gdf.plot(ax=ax, facecolor="#eeeeee", edgecolor="black", linewidth=0.1)
+    ax.scatter(assigned["x"], assigned["y"], s=0.1, color="red", alpha=0.5)
     ax.set_aspect("equal")
     ax.set_title("Transcripts assigned to segmented cells")
     save_current_fig(plot_path, dpi)
